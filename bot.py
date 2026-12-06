@@ -55,66 +55,65 @@ def run_health_server():
     HTTPServer(("0.0.0.0", port), HealthHandler).serve_forever()
 
 def detect_cards(pil_image):
-    """Find wide, bright match-card panels in a screenshot and return crops."""
+    """Detect separate white match cards in a screenshot."""
     rgb = np.array(pil_image.convert("RGB"))
     h, w = rgb.shape[:2]
 
-    # White card pixels stand out from the usually light-grey app background.
-    mx = rgb.max(axis=2).astype(np.int16)
-    mn = rgb.min(axis=2).astype(np.int16)
-    mask = ((mn >= 242) & ((mx - mn) <= 18)).astype(np.uint8) * 255
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
 
-    # Bridge text/logo gaps while keeping separate cards apart vertically.
-    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (max(15, w // 18), 9))
-    closed = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+    # Detect bright white card surfaces.
+    mask = (gray >= 250).astype(np.uint8)
 
-    row_ratio = (closed > 0).mean(axis=1)
-    active = row_ratio > 0.58
+    # Calculate white coverage in every horizontal row.
+    row_ratio = mask.mean(axis=1)
+    active = row_ratio > 0.50
 
-    # Smooth tiny interruptions in row detections.
-    for i in range(1, 4):
-        active[i:-i] |= active[:-2*i] & active[2*i:]
-
+    # Find separate card sections.
     runs = []
     start = None
-    for y, val in enumerate(active):
-        if val and start is None:
+
+    for y, value in enumerate(active):
+        if value and start is None:
             start = y
-        elif not val and start is not None:
-            if y - start >= max(70, int(h * 0.045)):
+
+        elif not value and start is not None:
+            if y - start >= max(60, int(h * 0.035)):
                 runs.append((start, y))
             start = None
-    if start is not None and h - start >= max(70, int(h * 0.045)):
-        runs.append((start, h))
+
+    if start is not None:
+        if h - start >= max(60, int(h * 0.035)):
+            runs.append((start, h))
 
     crops = []
+
     for y1, y2 in runs:
-        # Determine horizontal card bounds from the white pixels in this band.
         band = mask[y1:y2]
-        col_ratio = (band > 0).mean(axis=0)
-        cols = np.where(col_ratio > 0.35)[0]
+
+        # Find the left and right card edges.
+        col_ratio = band.mean(axis=0)
+        cols = np.where(col_ratio > 0.45)[0]
+
         if len(cols) == 0:
             continue
-        x1, x2 = int(cols[0]), int(cols[-1] + 1)
 
-        # Add a small safety margin so rounded borders are not clipped.
+        x1 = int(cols[0])
+        x2 = int(cols[-1] + 1)
+
+        # Preserve a little border around the card.
         pad_x = max(3, int(w * 0.008))
-        pad_y = max(2, int((y2 - y1) * 0.012))
+        pad_y = max(3, int((y2 - y1) * 0.01))
+
         x1 = max(0, x1 - pad_x)
         x2 = min(w, x2 + pad_x)
         y1 = max(0, y1 - pad_y)
         y2 = min(h, y2 + pad_y)
 
-        if (x2 - x1) > w * 0.55 and (y2 - y1) > 80:
-            crops.append(rgb[y1:y2, x1:x2])
+        if x2 - x1 > w * 0.55 and y2 - y1 > 80:
+            crop = rgb[y1:y2, x1:x2]
+            crops.append(Image.fromarray(crop))
 
-    # Remove overlapping detections and near-duplicates.
-    cleaned = []
-    for crop in crops:
-        if not cleaned or abs(crop.shape[0] - cleaned[-1].shape[0]) > 20:
-            cleaned.append(crop)
-    return [Image.fromarray(c) for c in cleaned]
-
+    return crops
 
 @bot.message_handler(commands=["id"])
 def show_id(message):

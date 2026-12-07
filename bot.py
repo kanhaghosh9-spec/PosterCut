@@ -110,9 +110,26 @@ def detect_cards(pil_image):
         y1 = max(0, y1 - pad_y)
         y2 = min(h, y2 + pad_y)
 
-        if x2 - x1 > w * 0.55 and y2 - y1 > 80:
-            crop = rgb[y1:y2, x1:x2]
-            crops.append(Image.fromarray(crop))
+                if x2 - x1 > w * 0.55 and y2 - y1 > 80:
+
+            crop = Image.fromarray(rgb[y1:y2, x1:x2])
+
+            target_w = w
+            target_h = int(round(w * 628 / 1536))
+
+            crop.thumbnail(
+                (target_w, target_h),
+                Image.Resampling.LANCZOS
+            )
+
+            canvas = Image.new("RGB", (target_w, target_h), "white")
+
+            paste_x = (target_w - crop.width) // 2
+            paste_y = (target_h - crop.height) // 2
+
+            canvas.paste(crop, (paste_x, paste_y))
+
+            crops.append(canvas)
 
     return crops
 
